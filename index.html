@@ -1,0 +1,1443 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090e18">
+  <title>Booster Lab — Propellant Simulator</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090e18;
+      --panel: #111a28;
+      --panel-2: #172334;
+      --line: #27374a;
+      --muted: #91a1b5;
+      --text: #edf4fc;
+      --cyan: #6de0e0;
+      --orange: #ff9a54;
+      --green: #81dfb2;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    @keyframes parachute-descent {
+      0% { transform: translate(-50%, -50%) scale(1.65); opacity: 1; }
+      28% { transform: translate(calc(-50% - 5px), calc(-50% + 30px)) rotate(-1deg) scale(1.65); opacity: 1; }
+      62% { transform: translate(calc(-50% + 7px), calc(-50% + 78px)) rotate(1.5deg) scale(1.65); opacity: 1; }
+      85% { transform: translate(calc(-50% + 2px), calc(-50% + 120px)) rotate(-.5deg) scale(1.65); opacity: 1; }
+      100% { transform: translate(-50%, calc(-50% + 150px)) scale(1.65); opacity: 0; }
+    }
+    @keyframes parachute-rig-open { from { transform: translate(-50%, 8px); opacity: .4; } to { transform: translate(-50%, 0); opacity: 1; } }
+    @keyframes parachute-lines { from { height: 8px; opacity: .25; } to { height: 48px; opacity: 1; } }
+    @keyframes canopy-open {
+      0% { transform: scale(.58,.16); opacity: .25; }
+      68% { transform: scale(1.04,1.08); opacity: 1; }
+      86% { transform: scale(.98,.96); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(ellipse at 70% 8%, rgba(35, 83, 106, .22), transparent 34rem),
+        var(--bg);
+    }
+    button { font: inherit; }
+    .shell { max-width: 1440px; margin: auto; padding: 25px 38px 38px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 30px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      display: grid; width: 39px; height: 39px; place-items: center;
+      color: var(--cyan); border: 1px solid #335866; border-radius: 12px;
+      background: #10202b; font-size: 19px;
+    }
+    .brand-name { font-size: 14px; font-weight: 750; letter-spacing: .16em; }
+    .brand-sub { margin-top: 3px; color: var(--muted); font-size: 10px; letter-spacing: .13em; }
+    .live-pill {
+      display: flex; align-items: center; gap: 8px; padding: 8px 11px;
+      border: 1px solid var(--line); border-radius: 30px; color: #b7c7d7;
+      font-size: 10px; letter-spacing: .12em;
+    }
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px #81dfb288; }
+    .eyebrow { color: var(--cyan); font-size: 10px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; }
+    h1 { margin: 9px 0 8px; font-size: clamp(29px, 4vw, 43px); letter-spacing: -.045em; line-height: 1.08; }
+    .intro { max-width: 650px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+    .heading-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 23px; }
+    .mission-code { color: #8d9cad; font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .06em; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, .75fr); gap: 17px; align-items: start; }
+    .panel { overflow: hidden; border: 1px solid var(--line); border-radius: 17px; background: linear-gradient(145deg, rgba(20, 32, 47, .97), rgba(13, 21, 33, .97)); }
+    .scene { position: relative; min-height: 500px; isolation: isolate; }
+    .scene-head { position: absolute; z-index: 3; top: 20px; left: 21px; right: 21px; display: flex; justify-content: space-between; align-items: center; }
+    .scene-label { color: #d5e0eb; font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+    .telemetry { display: flex; gap: 7px; }
+    .telemetry span { padding: 6px 9px; border: 1px solid #ffffff16; border-radius: 6px; background: #0b1420aa; color: #a7b6c8; font: 9px ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .sky {
+      position: absolute; z-index: -2; inset: 0 0 31%;
+      background:
+        radial-gradient(circle at 77% 22%, #d0e7e833 0 1px, transparent 2px),
+        radial-gradient(circle at 28% 17%, #d0e7e855 0 1px, transparent 2px),
+        radial-gradient(circle at 63% 41%, #d0e7e844 0 1px, transparent 2px),
+        radial-gradient(circle at 15% 47%, #d0e7e833 0 1px, transparent 2px),
+        radial-gradient(ellipse at 52% 105%, #244059 0, #18283a 39%, #101a2a 76%);
+    }
+    .horizon { position: absolute; z-index: -1; right: -12%; bottom: 26%; left: -12%; height: 90px; border-radius: 50%; background: #1b2b3a; box-shadow: 0 -12px 40px #273c4d77; }
+    .ground { position: absolute; z-index: -1; right: 0; bottom: 0; left: 0; height: 34%; background: linear-gradient(#1a2834, #111b26); border-top: 1px solid #344655; }
+    .ground::after { position: absolute; right: 0; bottom: 0; left: 0; height: 30px; background: repeating-linear-gradient(90deg, transparent 0 58px, #263846 59px 60px); content: ""; opacity: .45; }
+    .pad { position: absolute; bottom: 30%; left: 50%; width: 155px; height: 110px; transform: translateX(-50%); }
+    .pad-deck { position: absolute; right: 0; bottom: 0; left: 0; height: 12px; border: 1px solid #617486; background: linear-gradient(#718391, #344653); clip-path: polygon(8% 0, 92% 0, 100% 100%, 0 100%); }
+    .pad-tower { position: absolute; bottom: 9px; left: 13px; width: 20px; height: 91px; border: 1px solid #718190; background: repeating-linear-gradient(0deg, #667786 0 7px, #405260 7px 10px); }
+    .pad-arm { position: absolute; bottom: 69px; left: 30px; width: 44px; height: 6px; background: #718190; transform: rotate(-8deg); transform-origin: left center; }
+    .rocket-wrap { position: absolute; z-index: 2; bottom: calc(30% + 6px); left: 50%; width: 112px; height: 249px; transform: translateX(-50%) scale(var(--rocket-scale, 1)); transform-origin: 50% 100%; }
+    .rocket { position: absolute; z-index: 2; inset: 0 0 52px; }
+    .vehicle-core { position: absolute; top: 0; bottom: 0; left: 50%; display: flex; width: 62px; transform: translateX(-50%); flex-direction: column; align-items: center; }
+    .vehicle-nose { width: 44px; height: 39px; flex: 0 0 auto; background: linear-gradient(90deg, #95a7b6, #edf1f0 48%, #9daeb9); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+    .vehicle-stage { position: relative; flex: 0 0 auto; border: 1px solid #c1cbd0; background: linear-gradient(90deg, #81939d, #e5e9e6 34%, #bac5c7 70%, #778992); }
+    .stage-label { position: absolute; z-index: 2; right: 0; bottom: 4px; left: 0; color: #344852; font: 700 4px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .02em; text-align: center; text-shadow: 0 1px #ffffff90; white-space: nowrap; }
+    .payload-stage { width: 38px; height: 34px; border-radius: 3px 3px 0 0; }
+    .payload-stage::after { position: absolute; top: 9px; left: 50%; width: 8px; height: 8px; transform: translateX(-50%); border: 2px solid #54727b; border-radius: 50%; background: #72c6cd; content: ""; }
+    .stage-joint { z-index: 1; width: 46px; height: 4px; flex: 0 0 auto; border-top: 1px solid #e0a16c; border-bottom: 1px solid #657783; background: linear-gradient(90deg, #8a9ba2, #d6dddb, #8a9ba2); }
+    .thruster-stage { width: 48px; height: 52px; border-radius: 0; }
+    .thruster-stage::before, .launch-stage::before { position: absolute; top: 11px; right: 0; left: 0; height: 2px; background: #778994; content: ""; }
+    .thruster-stage::after { position: absolute; top: 25px; right: 0; left: 0; height: 2px; background: #d77749; content: ""; }
+    .launch-stage { width: 60px; min-height: 64px; flex: 1 1 auto; border-radius: 0 0 8px 8px; }
+    .launch-stage::after { position: absolute; right: 0; bottom: 14px; left: 0; height: 3px; background: #778994; content: ""; }
+    .stage-nozzle { position: absolute; bottom: -7px; left: 50%; width: 26px; height: 11px; transform: translateX(-50%); border-radius: 0 0 5px 5px; background: linear-gradient(90deg, #52636c, #c0c9ca, #52636c); clip-path: polygon(0 0, 100% 0, 83% 100%, 17% 100%); }
+    .thruster-stage .fuel-tank { bottom: 4px; width: 18px; height: calc(100% - 8px); }
+    .thruster-stage .fuel-port { bottom: 12px; }
+    .scene.core-focus .vehicle-core { transform: translateX(-50%) scale(1.2); }
+    .scene[data-fuel="solid"] .vehicle-core { display: none; }
+    .scene:not([data-fuel="solid"]) .booster-cylinder,
+    .scene:not([data-fuel="solid"]) .booster-link { display: none; }
+    .scene:not([data-fuel="solid"]) .payload-cylinder { display: none; }
+    .payload-cylinder { position: absolute; z-index: 2; top: 0; right: 0; bottom: 0; left: 50%; width: 48px; transform: translateX(-50%); transition: transform .75s ease; }
+    .scene.core-focus .payload-cylinder { transform: translateX(-50%) scale(1.2); }
+    .payload-nose { position: absolute; top: 0; left: 50%; width: 48px; height: 59px; transform: translateX(-50%); background: linear-gradient(90deg, #95a7b6, #edf1f0 48%, #9daeb9); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+    .body-tube { position: absolute; top: 52px; bottom: 15px; left: 50%; width: 48px; overflow: hidden; transform: translateX(-50%); border: 1px solid #c1cbd0; border-radius: 4px 4px 8px 8px; background: linear-gradient(90deg, #81939d, #e5e9e6 34%, #bac5c7 70%, #778992); }
+    .body-tube::before { position: absolute; top: 18px; right: 0; left: 0; height: 3px; background: #d77749; content: ""; }
+    .body-tube::after { position: absolute; top: 36px; right: 0; left: 0; height: 2px; background: #778994; content: ""; }
+    .booster-cylinder { position: absolute; z-index: 1; top: 31px; bottom: 0; width: 27px; }
+    .booster-left { left: 4px; }
+    .booster-right { right: 4px; }
+    .booster-nose { position: absolute; top: 0; left: 50%; width: 27px; height: 25px; transform: translateX(-50%); background: linear-gradient(90deg, #8899a3, #e1e7e5 48%, #899aa3); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+    .booster-body { position: absolute; top: 20px; right: 0; bottom: 14px; left: 0; border: 1px solid #bcc8cd; border-radius: 5px 5px 7px 7px; background: linear-gradient(90deg, #71838d, #dce2e0 35%, #abb8bc 70%, #71838d); }
+    .booster-body::before, .booster-body::after { position: absolute; right: 0; left: 0; height: 2px; background: #7d8d96; content: ""; }
+    .booster-body::before { top: 23px; }
+    .booster-body::after { bottom: 23px; }
+    .booster-nozzle { position: absolute; bottom: 0; left: 4px; width: 19px; height: 15px; border-radius: 0 0 5px 5px; background: linear-gradient(90deg, #52636c, #c0c9ca, #52636c); clip-path: polygon(0 0, 100% 0, 83% 100%, 17% 100%); }
+    .booster-link { position: absolute; z-index: 2; height: 5px; background: linear-gradient(#9baab0, #536670); }
+    .booster-link.left { left: 27px; width: 7px; }
+    .booster-link.right { right: 27px; width: 7px; }
+    .booster-link.upper { top: 82px; }
+    .booster-link.lower { top: 143px; }
+    .scene.core-focus .booster-link { opacity: 0; }
+    .detached-booster { z-index: 7; transform-origin: top center; animation: booster-fall 3s ease-in forwards; }
+    .detached-booster.focus-candidate { animation-name: booster-fall-focus; }
+    .detached-booster .booster-flame { opacity: 0 !important; animation: none !important; }
+    .detached-booster.burnup-booster { transform-origin: center; animation: burnup-return 7.2s ease-in forwards; }
+    .burnup-booster.launch-stage { border-color: #ff9a54; background: linear-gradient(90deg, #713e37, #ec7951 38%, #b8483c 72%, #663a36); box-shadow: inset 0 0 12px #ff5b3544; }
+    .burnup-booster .booster-body { border-color: #ff9a54; background: linear-gradient(90deg, #713e37, #ec7951 38%, #b8483c 72%, #663a36); box-shadow: inset 0 0 12px #ff5b3544; }
+    .reentry-flame { position: absolute; z-index: 4; top: -34px; left: 50%; width: 24px; height: 42px; transform: translateX(-50%); border-radius: 50% 50% 65% 65%; background: linear-gradient(#fff8c4 0%, #ffc04d 35%, #f27738 70%, #c84624 100%); filter: drop-shadow(0 0 10px #ff6339); animation: reentry-flare .16s ease-in-out infinite alternate; pointer-events: none; }
+    .burnup-debris { position: absolute; z-index: 8; width: 5px; height: 4px; border: 1px solid #ffc278; border-radius: 1px; background: #e78353; box-shadow: 0 0 7px #ff8c4c; animation: debris-shed 2.1s ease-in forwards; pointer-events: none; }
+    .burnup-debris.debris-one { top: 16%; left: -3px; }
+    .burnup-debris.debris-two { top: 35%; right: -3px; animation-delay: .35s; }
+    .burnup-debris.debris-three { top: 58%; left: -3px; animation-delay: 1.05s; }
+    .burnup-debris.debris-four { top: 76%; right: -3px; animation-delay: 1.8s; }
+    .scene.reentry-return .rocket-wrap { opacity: 0; transition: opacity .5s ease; }
+    .scene.reentry-return .ground, .scene.ocean-descent .ground, .scene.splashdown .ground, .scene.launched.reentry-return .ground, .scene.launched.ocean-descent .ground, .scene.launched.splashdown .ground { transform: none; opacity: 1; animation: none; border-top-color: #6bdce8; background: linear-gradient(#164d69, #0c283d); }
+    .scene.reentry-return .ground::after, .scene.ocean-descent .ground::after, .scene.splashdown .ground::after, .scene.launched.reentry-return .ground::after, .scene.launched.ocean-descent .ground::after, .scene.launched.splashdown .ground::after { height: 100%; background: repeating-linear-gradient(0deg, transparent 0 13px, #71d5dc24 14px 15px); opacity: .8; }
+    .scene.reentry-return .horizon, .scene.ocean-descent .horizon, .scene.splashdown .horizon, .scene.launched.reentry-return .horizon, .scene.launched.ocean-descent .horizon, .scene.launched.splashdown .horizon { transform: none; opacity: 1; animation: none; background: #173c50; box-shadow: 0 -12px 40px #3987a077; }
+    .return-pad { position: absolute; z-index: 4; bottom: 30%; left: 50%; width: 155px; height: 12px; transform: translateX(-50%); border: 1px solid #8195a3; background: linear-gradient(#9aaab0, #4a606c); box-shadow: 0 0 18px #76d9e133; opacity: 0; }
+    .return-pad::after { position: absolute; top: 3px; right: 12px; left: 12px; height: 2px; background: #cad7d6; content: ""; opacity: .75; }
+    .scene.propulsive-return .return-pad { opacity: 1; transition: opacity .4s ease; }
+    .scene.launched.propulsive-return .ground, .scene.launched.propulsive-return .horizon { transform: none; opacity: 1; animation: none; }
+    .scene.launched.propulsive-return .pad { transform: translateX(-50%); opacity: 0; animation: none; }
+    .scene.launched.propulsive-return .ground { border-top-color: #344655; background: linear-gradient(#1a2834, #111b26); }
+    .scene.launched.propulsive-return .ground::after { height: 30px; background: repeating-linear-gradient(90deg, transparent 0 58px, #263846 59px 60px); opacity: .45; }
+    .scene.launched.propulsive-return .horizon { background: #1b2b3a; box-shadow: 0 -12px 40px #273c4d77; }
+    .focused-booster.propulsive-booster { animation: propulsive-return 8s cubic-bezier(.42, 0, .58, 1) forwards; }
+    .landing-flame { position: absolute; z-index: 4; bottom: -57px; left: 50%; width: 22px; height: 57px; transform: translateX(-50%); transform-origin: top; border-radius: 50% 50% 65% 65%; background: linear-gradient(#fff8c4 0%, #ffc04d 38%, #f27738 72%, #c84624 100%); filter: drop-shadow(0 0 12px #ff8a3d); animation: flame-flicker .14s infinite alternate; pointer-events: none; }
+    .landing-leg { position: absolute; z-index: 3; bottom: -30px; width: 4px; height: 34px; transform-origin: 50% 0; border: 1px solid #53656c; border-radius: 2px; background: linear-gradient(90deg, #7d8c91, #d0d6d1, #65777e); opacity: 0; pointer-events: none; animation: landing-leg-deploy .8s ease-out 5.5s both; }
+    .landing-leg::after { position: absolute; bottom: -2px; left: -5px; width: 12px; height: 3px; border-radius: 2px; background: #aeb9b6; content: ""; }
+    .landing-leg.leg-left { left: 8px; --leg-angle: 30deg; }
+    .landing-leg.leg-right { right: 8px; --leg-angle: -30deg; }
+    .landing-leg.leg-front-left { left: 20px; bottom: -28px; height: 30px; --leg-angle: 48deg; }
+    .landing-leg.leg-front-right { right: 20px; bottom: -28px; height: 30px; --leg-angle: -48deg; }
+    .scene.landing-complete .landing-flame { opacity: 0; animation: none; transition: opacity .35s ease; }
+    .scene.landing-complete .landing-leg { animation-play-state: paused; }
+    @keyframes propulsive-return {
+      0% { transform: translate(-50%, -50%) scale(1.65); }
+      78% { transform: translate(-50%, calc(-50% + var(--landing-distance))) scale(1.65); }
+      94% { transform: translate(-50%, calc(-50% + var(--landing-distance) - 3px)) scale(1.65); }
+      100% { transform: translate(-50%, calc(-50% + var(--landing-distance))) scale(1.65); }
+    }
+    @keyframes landing-leg-deploy {
+      from { transform: rotate(var(--leg-angle)) scaleY(.08); opacity: 0; }
+      to { transform: rotate(var(--leg-angle)) scaleY(1); opacity: 1; }
+    }
+    .reentry-alert { position: absolute; z-index: 10; top: 62px; left: 50%; width: min(390px, calc(100% - 30px)); padding: 11px 14px; transform: translateX(-50%); border: 1px solid #d87a56; border-radius: 10px; background: linear-gradient(145deg, #351e21f5, #171a24f5); box-shadow: 0 8px 24px #0009, 0 0 18px #f0784a33; color: #fff0e8; text-align: center; }
+    .reentry-alert[hidden] { display: none; }
+    .reentry-alert strong { display: block; color: #ffad7d; font-size: 10px; letter-spacing: .12em; }
+    .reentry-alert span { display: block; margin-top: 4px; color: #e5c4b8; font-size: 10px; }
+    .midair-alert { border-color: #c49a53; background: linear-gradient(145deg, #332b1df5, #171a24f5); box-shadow: 0 8px 24px #0009, 0 0 18px #e6b85133; }
+    .midair-alert strong { color: #ffd477; }
+    .midair-alert span { color: #f0e2c5; }
+    .splash-effect { position: absolute; z-index: 6; bottom: calc(34% - 7px); left: 50%; width: 120px; height: 48px; transform: translateX(-50%); opacity: 0; pointer-events: none; }
+    .scene.splashdown .splash-effect { opacity: 1; }
+    .splash-ring { position: absolute; bottom: 0; left: 50%; width: 18px; height: 8px; transform: translateX(-50%); border: 2px solid #a8f4ef; border-radius: 50%; animation: splash-ring 1.1s ease-out both; }
+    .splash-spray { position: absolute; bottom: 3px; left: 50%; width: 48px; height: 30px; transform: translateX(-50%); background: radial-gradient(ellipse at 50% 100%, #d7fff1 0 8%, #85e7e4 10% 18%, transparent 65%); animation: splash-spray .8s ease-out both; }
+    @keyframes booster-fall {
+      from { transform: scale(var(--rocket-scale, 1)); opacity: 1; }
+      to { transform: translate(var(--fall-x), 280px) rotate(var(--fall-rotation)) scale(var(--rocket-scale, 1)); opacity: 0; }
+    }
+    @keyframes burnup-return {
+      0% { transform: scale(var(--rocket-scale, 1)); opacity: 1; }
+      18% { transform: translate(12px, -16px) rotate(180deg) scale(var(--rocket-scale, 1)); opacity: 1; filter: drop-shadow(0 0 8px #f85c36); }
+      42% { transform: translate(25px, 42px) rotate(180deg) scale(var(--rocket-scale, 1)); opacity: 1; filter: drop-shadow(0 0 16px #fa603b); }
+      78% { transform: translate(8px, 156px) rotate(180deg) scale(var(--rocket-scale, 1)); opacity: 1; filter: drop-shadow(0 0 18px #f85b38); }
+      94% { transform: translate(0, 194px) rotate(180deg) scale(var(--rocket-scale, 1)); opacity: 1; filter: drop-shadow(0 0 12px #f85b38); }
+      100% { transform: translate(0, 205px) rotate(180deg) scale(var(--rocket-scale, 1)); opacity: 0; filter: none; }
+    }
+    @keyframes reentry-flare { to { transform: translateX(-50%) scaleX(.72) scaleY(1.22); opacity: .78; } }
+    @keyframes debris-shed { 0% { transform: translate(0, 0) rotate(0); opacity: 1; } 100% { transform: translate(25px, 75px) rotate(145deg); opacity: 0; } }
+    @keyframes splash-ring { to { width: 115px; height: 28px; opacity: 0; } }
+    @keyframes splash-spray { 65% { opacity: 1; } 100% { transform: translate(-50%, -13px) scale(1.3); opacity: 0; } }
+    @keyframes booster-fall-focus {
+      from { transform: scale(var(--rocket-scale, 1)); opacity: 1; }
+      to { transform: translate(var(--fall-x), 150px) rotate(var(--fall-rotation)) scale(var(--rocket-scale, 1)); opacity: 1; }
+    }
+    .focused-booster { z-index: 8; transform-origin: center; transition: left .8s ease, top .8s ease, transform .8s ease; }
+    .scene.booster-focus .focused-booster { transform: translate(-50%, -50%) scale(1.65); }
+    .scene.booster-focus .rocket-wrap { opacity: 0; transition: opacity .75s ease; }
+    .scene.ocean-descent .focused-booster { animation: parachute-descent 8s linear forwards; }
+    .recovery-parachute { position: absolute; z-index: 10; top: -82px; left: 50%; width: 106px; height: 82px; transform: translateX(-50%); animation: parachute-rig-open .9s cubic-bezier(.2,.7,.3,1) both; pointer-events: none; }
+    .parachute-canopy { position: absolute; top: 0; left: 8px; width: 90px; height: 36px; transform-origin: center bottom; border: 1px solid #e8f4f4; border-radius: 50% 50% 8px 8px / 100% 100% 8px 8px; background: repeating-linear-gradient(90deg, #edf5f2 0 14px, #d65b48 14px 28px); clip-path: polygon(0 100%, 8% 34%, 24% 4%, 50% 0, 76% 4%, 92% 34%, 100% 100%); box-shadow: 0 0 12px #e6f4f488; animation: canopy-open 1.2s cubic-bezier(.2,.8,.2,1) both; }
+    .parachute-line { position: absolute; top: 31px; width: 1px; height: 48px; transform-origin: top; background: #e9eee9; box-shadow: 0 0 2px #fff8; animation: parachute-lines 1s ease-out both; }
+    .parachute-line.line-one { left: 17px; transform: rotate(12deg); }
+    .parachute-line.line-two { left: 38px; transform: rotate(5deg); }
+    .parachute-line.line-three { left: 68px; transform: rotate(-5deg); }
+    .parachute-line.line-four { left: 89px; transform: rotate(-12deg); }
+    .scene.ascent-tracking .sky { bottom: 0; transition: bottom 1s ease; }
+    .scene.booster-focus::after { position: absolute; z-index: 1; top: 54%; left: 50%; width: 180px; height: 300px; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(ellipse, #72d3ef18 0%, #72d3ef09 42%, transparent 72%); content: ""; pointer-events: none; }
+    .scene.booster-focus .focused-booster { filter: drop-shadow(0 0 10px #80dff288); }
+    .fuel-tank { position: absolute; z-index: 1; bottom: 5px; left: 50%; width: var(--tank-width, 16px); height: var(--tank-height, 42px); transform: translateX(-50%); overflow: hidden; border: 1px solid #61cbd0; border-radius: 7px; background: #102b3aaa; box-shadow: inset 0 0 7px #54c9d055; }
+    .fuel-tank::after { position: absolute; right: 1px; bottom: 1px; left: 1px; height: 38%; border-radius: 4px; background: linear-gradient(90deg, #49a8b8, #8ce7e1 55%, #3c96ad); content: ""; transition: height 3.5s ease-in; }
+    .fuel-port { position: absolute; z-index: 3; right: 0; bottom: 16px; width: 8px; height: 8px; border: 1px solid #5ccdd1; border-right: 0; border-radius: 3px 0 0 3px; background: #317b89; box-shadow: 0 0 7px #75f2eaaa; }
+    .scene[data-fuel="rp1"] { --tank-width: 16px; --tank-height: 42px; --smoke-color: #72777d; --smoke-puff: #8c9298; }
+    .scene[data-fuel="lh2"] { --tank-width: 30px; --tank-height: 78px; --smoke-color: #d3edf4; --smoke-puff: #edf9fc; }
+    .scene[data-fuel="lch4"] { --tank-width: 23px; --tank-height: 60px; --smoke-color: #c9d6dc; --smoke-puff: #e7eef0; }
+    .scene[data-fuel="solid"] { --tank-width: 22px; --tank-height: 56px; --smoke-color: #8b7770; --smoke-puff: #b59c8d; }
+    .scene[data-launcher="small"] { --rocket-scale: .62; }
+    .scene[data-launcher="medium"] { --rocket-scale: .82; }
+    .scene[data-launcher="heavy"] { --rocket-scale: 1.02; }
+    .scene[data-launcher="superHeavy"] { --rocket-scale: 1.22; }
+    .scene.fueling .fuel-tank::after, .scene.fueled .fuel-tank::after { height: calc(100% - 2px); }
+    .fueling-set { position: absolute; inset: 0; pointer-events: none; transition: opacity .45s ease; }
+    .fuel-hose { position: absolute; z-index: 1; right: calc(7% + 142px); bottom: calc(30% + 27px); left: calc(50% + 20px); height: 48px; border-top: 4px solid #57bdc2; border-right: 4px solid #57bdc2; border-radius: 0 12px 0 0; filter: drop-shadow(0 0 5px #55d5d477); }
+    .fuel-tanker { position: absolute; z-index: 3; right: 7%; bottom: calc(30% + 6px); width: 150px; height: 66px; }
+    .tanker-body { position: absolute; bottom: 11px; left: 21px; width: 84px; height: 35px; border: 1px solid #aebdc5; border-radius: 18px 18px 8px 8px; background: linear-gradient(180deg, #e1e8e7, #899ca5 65%, #536873); box-shadow: inset 0 4px 8px #fff5; }
+    .tanker-label { position: absolute; top: 13px; left: 50%; transform: translateX(-50%); color: #233642; font: 700 7px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .08em; }
+    .tanker-cab { position: absolute; right: 0; bottom: 11px; width: 43px; height: 31px; border: 1px solid #aebdc5; border-radius: 5px 9px 4px 3px; background: linear-gradient(110deg, #a9bac0, #637985); clip-path: polygon(0 0, 72% 0, 100% 47%, 100% 100%, 0 100%); }
+    .cab-window { position: absolute; top: 5px; right: 5px; width: 16px; height: 11px; border-radius: 2px; background: #173341; }
+    .tanker-wheel { position: absolute; bottom: 3px; width: 17px; height: 17px; border: 4px solid #566773; border-radius: 50%; background: #131d28; }
+    .tanker-wheel.front { right: 7px; }
+    .tanker-wheel.back { left: 38px; }
+    .fuel-pump { position: absolute; bottom: 11px; left: 4px; width: 18px; height: 37px; border: 1px solid #83a3ab; border-radius: 3px; background: linear-gradient(90deg, #294252, #6b8791); }
+    .pump-display { position: absolute; top: 5px; right: 3px; left: 3px; height: 8px; border: 1px solid #77d7d2; border-radius: 1px; background: #183036; box-shadow: 0 0 5px #66ddd866; }
+    .fuel-callout { position: absolute; z-index: 4; right: 7%; bottom: calc(30% + 82px); width: min(260px, calc(50% - 30px)); padding: 11px 13px 10px; border: 1px solid #3b6974; border-radius: 11px; background: linear-gradient(145deg, #10232df5, #0d1724f5); box-shadow: 0 8px 22px #0007, 0 0 18px #65d8d022; color: #e7f2f5; }
+    .fuel-callout::after { position: absolute; bottom: -9px; left: 110px; width: 15px; height: 15px; transform: rotate(45deg); border-right: 1px solid #3b6974; border-bottom: 1px solid #3b6974; background: #0d1724; content: ""; }
+    .callout-heading { display: flex; justify-content: space-between; gap: 8px; color: var(--cyan); font-size: 8px; font-weight: 750; letter-spacing: .11em; text-transform: uppercase; }
+    .callout-state { color: #a7b8c5; text-align: right; }
+    .callout-fuel { margin: 5px 0 6px; font-size: 11px; font-weight: 700; }
+    .callout-facts { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+    .callout-facts li { position: relative; padding-left: 11px; color: #c5d4de; font-size: 9px; line-height: 1.35; }
+    .callout-facts li::before { position: absolute; top: 4px; left: 1px; width: 4px; height: 4px; border-radius: 50%; background: #67d8d4; content: ""; }
+    .callout-efficiency-note { margin-top: 6px; padding-top: 5px; border-top: 1px solid #ffffff20; color: #8fa9b7; font-size: 8px; line-height: 1.35; }
+    .exhaust-callout { position: absolute; z-index: 5; top: 64px; left: 50%; width: min(440px, calc(100% - 32px)); padding: 12px 15px; transform: translateX(-50%); border: 1px solid #536775; border-radius: 11px; background: linear-gradient(145deg, #121d28f5, #0d1724f5); box-shadow: 0 8px 24px #0008; }
+    .exhaust-callout[hidden] { display: none; }
+    .exhaust-heading { margin: 0 0 6px; color: #f0c58f; font-size: 9px; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+    .exhaust-fuel { margin: 0 0 8px; color: #e9f1f5; font-size: 12px; font-weight: 700; }
+    .exhaust-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 16px; margin: 0; padding: 0; list-style: none; }
+    .exhaust-facts li { position: relative; padding-left: 12px; color: #d3dfe7; font-size: 10px; line-height: 1.4; }
+    .exhaust-facts li::before { position: absolute; top: 5px; left: 1px; width: 5px; height: 5px; border-radius: 50%; background: #f2a76e; content: ""; }
+    .scene.fueling .fuel-hose { animation: hose-flow .5s ease-in-out infinite alternate; }
+    .scene.fueling .fuel-tanker { animation: tanker-vibrate .12s ease-in-out infinite alternate; }
+    .scene.launching .fuel-hose, .scene.launched .fuel-hose { opacity: 0; transition: opacity .35s ease; }
+    .scene.launching .fuel-callout, .scene.launched .fuel-callout { visibility: hidden; opacity: 0; transition: opacity .35s ease, visibility 0s linear .35s; }
+    .scene.launched .exhaust-callout { animation: exhaust-appear .35s ease-out both; }
+    .scene.ascent-tracking .exhaust-callout { animation: none; visibility: hidden; opacity: 0; transition: opacity .35s ease, visibility 0s linear .35s; }
+    .scene.ascent-tracking[data-fuel="solid"] .exhaust-callout { visibility: visible; opacity: 1; transition: none; }
+    @keyframes hose-flow { to { filter: drop-shadow(0 0 9px #79fff0); border-color: #9af9ec; } }
+    @keyframes tanker-vibrate { to { transform: translateY(1px); } }
+    @keyframes exhaust-appear { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+    .engine { position: absolute; right: 18px; bottom: 45px; left: 18px; height: 19px; border-radius: 0 0 7px 7px; background: linear-gradient(90deg, #687984, #d0d4cf, #687984); }
+    .flame { position: absolute; top: 195px; left: 50%; width: 20px; height: 70px; transform: translateX(-50%); transform-origin: top; border-radius: 50% 50% 65% 65%; background: linear-gradient(#fff8c4 0%, #ffc04d 38%, #f27738 72%, #c84624 100%); filter: drop-shadow(0 0 12px #ff8a3d); opacity: 0; }
+    .flame-core { left: 50%; width: 20px; }
+    .booster-flame { top: auto; bottom: -58px; left: 50%; width: 13px; height: 58px; }
+    .smoke { position: absolute; bottom: 3px; left: 50%; width: 118px; height: 35px; transform: translateX(-50%); border-radius: 50%; background: var(--smoke-color, #c3ced255); box-shadow: 0 0 22px 7px var(--smoke-puff, #c3ced255); filter: blur(12px); opacity: 0; }
+    .smoke::before, .smoke::after { position: absolute; bottom: 4px; width: 47px; height: 31px; border-radius: 50%; background: var(--smoke-puff, #c3ced255); content: ""; filter: blur(7px); }
+    .smoke::before { left: -18px; }
+    .smoke::after { right: -18px; bottom: 8px; width: 54px; height: 28px; }
+    .scene.launching .flame { opacity: 1; animation: flame-flicker .14s infinite alternate; }
+    .scene.launching .smoke { opacity: .86; animation: smoke-expand 1.3s ease-out infinite alternate; }
+    .scene.launched .rocket-wrap { animation: liftoff 8s linear forwards; }
+    .scene.launched .flame { opacity: 1; animation: flame-flicker .12s infinite alternate; }
+    .scene.launched .smoke { opacity: .8; }
+    .scene.launched .pad { animation: pad-clear 2.4s ease-in forwards; }
+    .scene.launched .ground { animation: ground-clear 2.4s ease-in forwards; }
+    .scene.launched .horizon { animation: horizon-clear 2.4s ease-in forwards; }
+    .scene.launched .fuel-tanker { animation: tanker-clear 2.4s ease-in forwards; }
+    @keyframes flame-flicker { to { transform: translateX(-50%) scaleX(.75) scaleY(1.13); } }
+    @keyframes smoke-expand { to { transform: translateX(-50%) scale(1.3); opacity: .5; } }
+    @keyframes pad-clear { to { transform: translate(-50%, 480px); opacity: 0; } }
+    @keyframes ground-clear { to { transform: translateY(110%); opacity: 0; } }
+    @keyframes horizon-clear { to { transform: translateY(240px); opacity: 0; } }
+    @keyframes tanker-clear { to { bottom: calc(30% + 6px - 37.4%); opacity: 0; } }
+    @keyframes liftoff {
+      0% { transform: translate(-50%, 0) scale(var(--rocket-scale, 1)); }
+      10% { transform: translate(-50%, -5px) scale(var(--rocket-scale, 1)); }
+      30% { transform: translate(-50%, -32px) scale(var(--rocket-scale, 1)); }
+      55% { transform: translate(-50%, -75px) scale(var(--rocket-scale, 1)); }
+      80% { transform: translate(-50%, -120px) scale(var(--rocket-scale, 1)); }
+      100% { transform: translate(-50%, -155px) scale(var(--rocket-scale, 1)); }
+    }
+    .scene-caption { position: absolute; z-index: 3; right: 19px; bottom: 15px; left: 19px; display: flex; justify-content: space-between; color: #94a5b6; font: 9px ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .side-panel { display: flex; flex-direction: column; padding: 21px; }
+    .section-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+    .section-note { margin: 6px 0 17px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .priority-list { display: grid; gap: 9px; margin-bottom: 19px; }
+    [hidden] { display: none !important; }
+    .fuel-list { display: grid; gap: 9px; }
+    .priority-card, .retrieval-card, .fuel-card, .launcher-card {
+      display: grid; grid-template-columns: 35px 1fr auto; align-items: center; gap: 11px;
+      width: 100%; min-height: 68px; padding: 11px; text-align: left; color: var(--text);
+      border: 1px solid var(--line); border-radius: 11px; background: #121e2c;
+      cursor: pointer; transition: border-color .18s, background .18s, transform .18s;
+    }
+    .priority-card:hover, .retrieval-card:hover, .fuel-card:hover, .launcher-card:hover { border-color: #527a85; background: #172737; transform: translateY(-1px); }
+    .priority-card[aria-pressed="true"], .retrieval-card[aria-pressed="true"], .fuel-card[aria-pressed="true"], .launcher-card[aria-pressed="true"] { border-color: #5da9a7; background: linear-gradient(110deg, #18303a, #142333); box-shadow: inset 3px 0 var(--cyan); }
+    .recommendation-label { display: block; margin-top: 4px; color: #e0b55c; font-size: 8px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+    .launcher-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .launcher-card { grid-template-columns: 27px 1fr auto; gap: 7px; min-height: 58px; padding: 8px; }
+    .launcher-card .fuel-icon { width: 27px; height: 27px; }
+    .launcher-card .fuel-title { font-size: 10px; }
+    .launcher-card .fuel-desc { font-size: 9px; }
+    .fuel-icon { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid #35485a; border-radius: 9px; background: #1a2a3b; color: var(--cyan); font-size: 15px; }
+    .fuel-title { display: block; font-size: 12px; font-weight: 700; }
+    .fuel-desc { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
+    .fuel-arrow { color: #74889b; font-size: 16px; }
+    .source-link { align-self: flex-start; margin-top: 7px; color: #8ebdc2; font-size: 9px; text-underline-offset: 2px; }
+    .selected-readout { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 15px 0 12px; padding: 11px 12px; border: 1px solid #27394b; border-radius: 9px; background: #0d1723; }
+    .readout-label { color: var(--muted); font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+    .readout-value { margin-top: 4px; color: #e3edf5; font-size: 11px; font-weight: 650; }
+    .readout-isp { color: var(--cyan); font: 16px ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .readout-isp small { display: block; margin-top: 2px; color: var(--muted); font: 8px var(--font, sans-serif); text-align: right; }
+    .action-row { display: grid; grid-template-columns: 1fr auto; gap: 9px; margin-top: auto; }
+    .launch-button, .reset-button { min-height: 43px; border-radius: 9px; cursor: pointer; transition: .18s; }
+    .launch-button { display: flex; align-items: center; justify-content: center; gap: 9px; border: 0; background: linear-gradient(100deg, #d87845, #ef965b); color: #1d1714; font-size: 11px; font-weight: 800; letter-spacing: .08em; }
+    .launch-button:hover:not(:disabled) { filter: brightness(1.1); box-shadow: 0 5px 20px #ec874344; }
+    .launch-button:disabled { cursor: wait; opacity: .72; }
+    .reset-button { padding: 0 15px; border: 1px solid #344659; background: #182535; color: #b8c6d3; font-size: 11px; font-weight: 650; }
+    .reset-button:hover { border-color: #6b8195; color: white; }
+    .status-line { display: flex; align-items: center; gap: 8px; min-height: 34px; margin-top: 10px; color: #9eafbf; font-size: 10px; }
+    .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #718397; }
+    .status-line.ready .status-dot { background: var(--green); }
+    .status-line.active .status-dot { background: var(--orange); box-shadow: 0 0 10px #ff9a54aa; }
+    .life-cycle-panel { display: flex; align-items: center; justify-content: space-between; gap: 30px; margin-top: 17px; padding: 21px 26px; border-color: #314556; background: linear-gradient(120deg, #111b29, #142333); }
+    .life-cycle-copy { max-width: 560px; }
+    .life-cycle-copy .section-title { margin-top: 6px; font-size: 20px; }
+    .life-cycle-formula { margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .life-cycle-breakdown { margin: 12px 0 0; color: #c3d0db; font-size: 10px; line-height: 1.6; }
+    .life-cycle-result { display: flex; flex: 0 0 270px; flex-direction: column; align-items: center; }
+    .life-cycle-gauge { position: relative; width: 240px; height: 120px; }
+    .life-cycle-arc { position: absolute; top: 0; left: 50%; width: 240px; height: 240px; transform: translateX(-50%); clip-path: inset(0 0 50% 0); border-radius: 50%; background: conic-gradient(from 270deg, #e65d57 0deg, #efaa4b 70deg, #c8d45d 130deg, #51ce8d 180deg, transparent 180deg 360deg); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 17px), #000 calc(100% - 16px)); mask: radial-gradient(farthest-side, transparent calc(100% - 17px), #000 calc(100% - 16px)); }
+    .life-cycle-needle { position: absolute; bottom: 0; left: 50%; width: 4px; height: 88px; transform: translateX(-50%) rotate(var(--needle-angle, 0deg)); transform-origin: 50% 100%; border-radius: 4px; background: var(--score-color, #eaaa50); box-shadow: 0 0 9px color-mix(in srgb, var(--score-color, #eaaa50) 65%, transparent); transition: transform 1s cubic-bezier(.2,.8,.2,1), background .5s ease; }
+    .life-cycle-hub { position: absolute; bottom: -6px; left: 50%; width: 12px; height: 12px; transform: translateX(-50%); border: 2px solid #d5e0e5; border-radius: 50%; background: #263b4a; box-shadow: 0 0 9px #0008; }
+    .life-cycle-score { margin-top: 1px; color: #9eafbf; font-size: 12px; font-weight: 650; }
+    .life-cycle-score strong { color: var(--score-color, #eaaa50); font: 750 28px ui-monospace, SFMono-Regular, Consolas, monospace; transition: color .5s ease; }
+    .life-cycle-scale { display: flex; width: 240px; justify-content: space-between; margin-top: 2px; color: #8697a8; font: 9px ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 17px; border: 1px solid var(--line); border-radius: 13px; background: #0e1723; }
+    .metric { padding: 14px 17px; }
+    .metric + .metric { border-left: 1px solid var(--line); }
+    .metric-label { color: var(--muted); font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+    .metric-value { margin-top: 6px; font-size: 13px; font-weight: 650; }
+    .metric-value span { color: var(--cyan); }
+    .footer-note { margin-top: 15px; color: #718195; font-size: 10px; line-height: 1.5; }
+    .modal-backdrop { position: fixed; z-index: 10; inset: 0; display: grid; place-items: center; padding: 18px; background: #050912c9; backdrop-filter: blur(7px); }
+    .modal-backdrop[hidden] { display: none; }
+    .modal { width: min(100%, 510px); max-height: min(88vh, 700px); overflow: auto; border: 1px solid #385063; border-radius: 16px; background: linear-gradient(145deg, #172435, #0d1724); box-shadow: 0 24px 80px #0009; }
+    .modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 23px 24px 18px; border-bottom: 1px solid #293a4c; }
+    .modal-kicker { color: var(--cyan); font-size: 9px; font-weight: 750; letter-spacing: .17em; text-transform: uppercase; }
+    .modal h2 { margin: 6px 0 0; font-size: 22px; letter-spacing: -.03em; }
+    .close-button { display: grid; flex: 0 0 auto; width: 32px; height: 32px; place-items: center; border: 1px solid #34475b; border-radius: 8px; background: #1b2a3b; color: #dce5ec; font-size: 18px; cursor: pointer; }
+    .close-button:hover { background: #263b50; }
+    .modal-content { padding: 16px 24px 21px; }
+    .modal-fuel-name { margin-bottom: 13px; color: #9fb0c1; font-size: 11px; }
+    .fact-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+    .fact-list li { position: relative; padding-left: 19px; color: #d7e1eb; font-size: 12px; line-height: 1.55; }
+    .fact-list li::before { position: absolute; top: 7px; left: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--cyan); content: ""; }
+    .modal-foot { display: flex; justify-content: flex-end; padding: 15px 24px 21px; border-top: 1px solid #293a4c; }
+    .select-modal-button { min-height: 39px; padding: 0 15px; border: 0; border-radius: 8px; background: #69d6d3; color: #0a1a1d; font-size: 11px; font-weight: 750; cursor: pointer; }
+    .select-modal-button:hover { background: #86e7df; }
+    :focus-visible { outline: 2px solid #8ce9e6; outline-offset: 3px; }
+    @media (max-width: 860px) {
+      .shell { padding: 21px 22px 30px; }
+      .workspace { grid-template-columns: 1fr; }
+      .scene { min-height: 430px; }
+      .side-panel { min-height: 450px; }
+      .life-cycle-panel { flex-direction: column; align-items: stretch; }
+      .life-cycle-result { align-self: center; }
+    }
+    @media (max-width: 540px) {
+      .shell { padding: 17px 14px 24px; }
+      .topbar { margin-bottom: 24px; }
+      .heading-row { display: block; }
+      .mission-code { margin-top: 15px; }
+      .scene { min-height: 410px; --rocket-scale: .7; }
+      .scene[data-launcher="small"] { --rocket-scale: .52; }
+      .scene[data-launcher="medium"] { --rocket-scale: .64; }
+      .scene[data-launcher="heavy"] { --rocket-scale: .76; }
+      .scene[data-launcher="superHeavy"] { --rocket-scale: .88; }
+      .scene-head { left: 13px; right: 13px; }
+      .pad, .rocket-wrap { left: 38%; }
+      .telemetry span:last-child { display: none; }
+      .fuel-tanker { right: 6%; width: 122px; transform: scale(.86); transform-origin: bottom right; }
+      .fuel-hose { right: calc(6% + 102px); left: calc(38% + 13px); height: 36px; bottom: calc(30% + 24px); border-top: 4px solid #57bdc2; border-right: 4px solid #57bdc2; border-left: 0; border-radius: 0 10px 0 0; }
+      .fuel-callout { top: auto; right: 6%; bottom: calc(30% + 80px); left: auto; width: min(240px, 44%); padding: 9px 11px; }
+      .fuel-callout::after { right: min(90px, 45%); left: auto; }
+      .callout-heading { font-size: 7px; }
+      .callout-fuel { margin: 4px 0; }
+      .callout-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px; }
+      .callout-facts li { font-size: 8px; }
+      .exhaust-callout { top: 62px; width: calc(100% - 24px); padding: 10px 12px; }
+      .exhaust-facts { gap: 4px 9px; }
+      .exhaust-facts li { font-size: 9px; }
+      .side-panel { padding: 17px; }
+      .metrics { grid-template-columns: 1fr; }
+      .metric + .metric { border-top: 1px solid var(--line); border-left: 0; }
+      .metric { padding: 11px 14px; }
+      .life-cycle-panel { padding: 18px; }
+      .modal-head, .modal-content { padding-right: 18px; padding-left: 18px; }
+      .modal-foot { padding-right: 18px; padding-left: 18px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">✦</div>
+        <div><div class="brand-name">BOOSTER LAB</div><div class="brand-sub">PROPULSION SIMULATOR</div></div>
+      </div>
+      <div class="live-pill"><span class="live-dot" aria-hidden="true"></span>SIMULATION ONLINE</div>
+    </header>
+
+    <section aria-labelledby="page-title">
+      <div class="heading-row">
+        <div>
+          <div class="eyebrow">Launch vehicle configuration</div>
+          <h1 id="page-title">Configure your launch vehicle.</h1>
+          <p class="intro">Choose your mission priority, compare propellants, select a recovery or disposal approach and launcher class, then run a simulated launch.</p>
+        </div>
+        <div class="mission-code">MISSION&nbsp; / &nbsp;BL-01&nbsp;&nbsp; · &nbsp;&nbsp;BOOSTER TEST</div>
+      </div>
+
+      <div class="workspace">
+        <section class="panel scene" id="scene" data-fuel="rp1" data-launcher="medium" aria-label="Booster fueling and launch scene">
+          <div class="sky"></div><div class="horizon"></div><div class="ground"></div>
+          <div class="scene-head">
+            <div class="scene-label" id="sceneLabel">PAD 01 &nbsp;·&nbsp; VEHICLE VIEW</div>
+            <div class="telemetry"><span>ALT <b id="altitude">000</b> m</span><span>VELOCITY <b id="velocity">0</b> m/s</span></div>
+          </div>
+          <div class="reentry-alert" id="reentryAlert" role="alert" aria-live="assertive" hidden>
+            <strong>INCREASED SPACE DEBRIS</strong>
+            <span>Fragments shed from the booster during reentry.</span>
+          </div>
+          <div class="reentry-alert midair-alert" id="midairAlert" role="alert" aria-live="assertive" hidden>
+            <strong>SENSITIVE TO WEATHER</strong>
+            <span id="midairPayloadPenalty"></span>
+          </div>
+          <div class="reentry-alert midair-alert" id="windAlert" role="alert" aria-live="assertive" hidden>
+            <strong>⚠ WIND TURBULENCE</strong>
+            <span id="windPayloadPenalty"></span>
+          </div>
+          <section class="exhaust-callout" id="exhaustCallout" aria-label="Selected propellant launch information" aria-live="polite" hidden>
+            <h2 class="exhaust-heading" id="exhaustHeading">Exhaust profile</h2>
+            <p class="exhaust-fuel" id="exhaustFuelName">Kerosene (RP-1)</p>
+            <ul class="exhaust-facts" id="exhaustFacts">
+              <li>Leaves soot deposits</li>
+              <li>Soot exhaust and deposits in equipment</li>
+              <li>Medium Isp: 282 s at sea level</li>
+            </ul>
+          </section>
+          <div class="pad" aria-hidden="true">
+            <div class="pad-tower"></div><div class="pad-arm"></div><div class="pad-deck"></div>
+          </div>
+          <div class="return-pad" aria-hidden="true"></div>
+          <div class="fueling-set" id="fuelingSet" hidden>
+            <div class="fuel-hose" aria-hidden="true"></div>
+            <div class="fuel-tanker" aria-hidden="true">
+              <div class="tanker-body"><span class="tanker-label">FUEL TANKER</span></div>
+              <div class="tanker-cab"><span class="cab-window"></span></div>
+              <div class="tanker-wheel back"></div><div class="tanker-wheel front"></div>
+              <div class="fuel-pump"><span class="pump-display"></span></div>
+            </div>
+            <div class="fuel-callout" role="status" aria-live="polite" aria-label="Selected propellant fueling information">
+              <div class="callout-heading"><span>Tanker fuel transfer</span><span class="callout-state" id="fuelingStatus">Tanker ready</span></div>
+              <div class="callout-fuel" id="fuelCalloutName">Kerosene (RP-1)</div>
+              <ul class="callout-facts" id="fuelCalloutFacts">
+                <li>Cheap and dense</li>
+                <li>Stored at room temperature</li>
+                <li>Cost: $1/kg</li>
+                <li>O/F ratio: 2.56:1</li>
+              </ul>
+              <div class="callout-efficiency-note" id="fuelEfficiencyNote">Higher O/F = higher efficiency (simplified comparison).</div>
+            </div>
+          </div>
+          <div class="rocket-wrap" id="rocket" aria-hidden="true">
+            <div class="rocket">
+              <div class="booster-cylinder booster-left"><div class="booster-nose"></div><div class="booster-body"></div><div class="booster-nozzle"></div><div class="flame booster-flame"></div></div>
+              <div class="booster-cylinder booster-right"><div class="booster-nose"></div><div class="booster-body"></div><div class="booster-nozzle"></div><div class="flame booster-flame"></div></div>
+              <div class="booster-link left upper"></div><div class="booster-link right upper"></div>
+              <div class="booster-link left lower"></div><div class="booster-link right lower"></div>
+              <div class="vehicle-core">
+                <div class="vehicle-nose"></div>
+                <div class="vehicle-stage payload-stage"><span class="stage-label">FINAL PAYLOAD</span></div>
+                <div class="stage-joint"></div>
+                <div class="vehicle-stage thruster-stage"><div class="fuel-tank"></div><div class="fuel-port"></div><span class="stage-label">IN-SPACE THRUSTER</span></div>
+                <div class="stage-joint"></div>
+                <div class="vehicle-stage launch-stage"><div class="stage-nozzle"></div><span class="stage-label">LAUNCH BOOSTER</span></div>
+              </div>
+              <div class="payload-cylinder">
+                <div class="payload-nose"></div>
+                <div class="body-tube"><div class="fuel-tank"></div><div class="fuel-port"></div></div>
+                <div class="engine"></div>
+              </div>
+            </div>
+            <div class="flame flame-core"></div><div class="smoke"></div>
+          </div>
+          <div class="splash-effect" id="splashEffect" aria-hidden="true"><span class="splash-ring"></span><span class="splash-spray"></span></div>
+          <div class="scene-caption"><span id="sceneStage">BOOSTER / CORE STAGE</span><span id="sceneFuel">SELECT PRIORITY</span></div>
+        </section>
+
+        <section class="panel side-panel" aria-label="Vehicle configuration">
+          <div class="eyebrow">01 / Mission priority</div>
+          <h2 class="section-title" id="priority-title">Choose your priority</h2>
+          <p class="section-note">Your choice determines which propellant options are available.</p>
+          <div class="priority-list" id="priorityList" role="group" aria-labelledby="priority-title">
+            <button class="priority-card" type="button" data-priority="efficiency" aria-pressed="false">
+              <span class="fuel-icon" aria-hidden="true">◉</span>
+              <span><span class="fuel-title">Efficiency</span><span class="fuel-desc">Prioritize propellant efficiency</span></span>
+              <span class="fuel-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="priority-card" type="button" data-priority="performance" aria-pressed="false">
+              <span class="fuel-icon" aria-hidden="true">⚡</span>
+              <span><span class="fuel-title">Performance</span><span class="fuel-desc">Prioritize launch performance</span></span>
+              <span class="fuel-arrow" aria-hidden="true">›</span>
+            </button>
+          </div>
+          <div id="propellantStep" hidden>
+          <div class="eyebrow">02 / Propellant selection</div>
+          <h2 class="section-title" id="fuel-title">Select a propellant</h2>
+          <p class="section-note">Choose an available option to view its information, then confirm your selection.</p>
+          <div class="fuel-list" id="fuelList" role="group" aria-label="Propellant choices" hidden>
+            <button class="fuel-card" type="button" data-fuel="rp1" aria-pressed="false" hidden>
+              <span class="fuel-icon" aria-hidden="true">◈</span>
+              <span><span class="fuel-title">Kerosene <span style="color:#91a1b5;font-weight:500">(RP-1)</span></span><span class="fuel-desc">Dense · proven · room temperature</span></span>
+              <span class="fuel-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="fuel-card" type="button" data-fuel="lh2" aria-pressed="false" hidden>
+              <span class="fuel-icon" aria-hidden="true">❄</span>
+              <span><span class="fuel-title">Liquid hydrogen <span style="color:#91a1b5;font-weight:500">(LH2)</span></span><span class="fuel-desc">Highest efficiency · cryogenic</span></span>
+              <span class="fuel-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="fuel-card" type="button" data-fuel="lch4" aria-pressed="false" hidden>
+              <span class="fuel-icon" aria-hidden="true">⌁</span>
+              <span><span class="fuel-title">Liquid methane <span style="color:#91a1b5;font-weight:500">(LCH4)</span></span><span class="fuel-desc">Clean burning · emerging option</span></span>
+              <span class="fuel-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="fuel-card" type="button" data-fuel="solid" aria-pressed="false" hidden>
+              <span class="fuel-icon" aria-hidden="true">▰</span>
+              <span><span class="fuel-title">Solid fuel</span><span class="fuel-desc">Premixed · compact · high density</span></span>
+              <span class="fuel-arrow" aria-hidden="true">›</span>
+            </button>
+          </div>
+          </div>
+          <div id="retrievalStep" hidden>
+            <div class="eyebrow">03 / Retrieval type</div>
+            <h2 class="section-title" id="retrieval-title">Choose retrieval type</h2>
+            <p class="section-note">Choose a recovery or disposal approach. Your mission priority marks a recommendation; launcher and simulation controls appear once selected.</p>
+            <div class="priority-list" role="group" aria-labelledby="retrieval-title">
+              <button class="retrieval-card" type="button" data-retrieval="midair" aria-pressed="false">
+                <span class="fuel-icon" aria-hidden="true">↗</span>
+                <span>
+                  <span class="fuel-title">Midair retrieval</span>
+                  <span class="fuel-desc">Lifespan: 4–5 times</span>
+                  <span class="recommendation-label" id="midairRecommendation" hidden>Recommended</span>
+                </span>
+                <span class="fuel-arrow" aria-hidden="true">›</span>
+              </button>
+              <button class="retrieval-card" type="button" data-retrieval="propulsive" aria-pressed="false">
+                <span class="fuel-icon" aria-hidden="true">⇧</span>
+                <span>
+                  <span class="fuel-title">Propulsive landing <span style="color:#91a1b5;font-weight:500">(vertical landing)</span></span>
+                  <span class="fuel-desc">Lifespan: 10+ times</span>
+                  <span class="recommendation-label" id="propulsiveRecommendation" hidden>Recommended</span>
+                </span>
+                <span class="fuel-arrow" aria-hidden="true">›</span>
+              </button>
+              <button class="retrieval-card" type="button" data-retrieval="burnup" aria-pressed="false">
+                <span class="fuel-icon" aria-hidden="true">🔥</span>
+                <span>
+                  <span class="fuel-title">Burn-up during reentry</span>
+                  <span class="fuel-desc">No recovery · Lifespan: 0 times</span>
+                  <span class="recommendation-label" hidden>Recommended</span>
+                </span>
+                <span class="fuel-arrow" aria-hidden="true">›</span>
+              </button>
+            </div>
+          </div>
+          <div class="selected-readout" id="retrievalReadout" hidden>
+            <div><div class="readout-label">Configured retrieval</div><div class="readout-value" id="configuredRetrieval">—</div></div>
+            <div class="readout-isp" id="retrievalLifespan">—<small>EXPECTED LIFESPAN</small></div>
+          </div>
+          <div id="vehicleOptions" hidden>
+          <div class="eyebrow" style="margin-top:19px">04 / Launcher size</div>
+          <h2 class="section-title" style="margin-top:5px">Select a launcher class</h2>
+          <p class="section-note" style="margin-bottom:10px">Classes are based on payload capacity to low Earth orbit (LEO).</p>
+          <div class="launcher-list" role="group" aria-label="Launcher size choices">
+            <button class="launcher-card" type="button" data-launcher="small" aria-pressed="false">
+              <span class="fuel-icon" aria-hidden="true">S</span>
+              <span><span class="fuel-title">Small-lift</span><span class="fuel-desc">&lt; 2,000 kg to LEO</span></span>
+              <span class="fuel-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="launcher-card" type="button" data-launcher="medium" aria-pressed="true">
+              <span class="fuel-icon" aria-hidden="true">M</span>
+              <span><span class="fuel-title">Medium-lift</span><span class="fuel-desc">2,000–20,000 kg</span></span>
+              <span class="fuel-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="launcher-card" type="button" data-launcher="heavy" aria-pressed="false">
+              <span class="fuel-icon" aria-hidden="true">H</span>
+              <span><span class="fuel-title">Heavy-lift</span><span class="fuel-desc">20,000–50,000 kg</span></span>
+              <span class="fuel-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="launcher-card" type="button" data-launcher="superHeavy" aria-pressed="false">
+              <span class="fuel-icon" aria-hidden="true">SH</span>
+              <span><span class="fuel-title">Super-heavy</span><span class="fuel-desc">&gt; 50,000 kg</span></span>
+              <span class="fuel-arrow" aria-hidden="true">›</span>
+            </button>
+          </div>
+          <a class="source-link" href="https://impulso.space/glossary/lv-nasa-classification" target="_blank" rel="noopener noreferrer">Classification source ↗</a>
+          <div class="selected-readout">
+            <div><div class="readout-label">Configured fuel</div><div class="readout-value" id="configuredFuel">Kerosene (RP-1)</div></div>
+            <div class="readout-isp" id="ispValue">348 s<small>VACUUM Isp</small></div>
+          </div>
+          <div class="selected-readout" style="margin-top:0">
+            <div><div class="readout-label">Configured launcher</div><div class="readout-value" id="configuredLauncher">Medium-lift</div></div>
+            <div class="readout-isp" id="launcherCapacity">2,000–20,000 kg<small>PAYLOAD TO LEO</small></div>
+          </div>
+          <div class="action-row">
+            <button class="launch-button" id="launchButton" type="button"><span aria-hidden="true">▶</span><span id="launchLabel">START SIMULATION</span></button>
+            <button class="reset-button" id="resetButton" type="button" title="End the current simulation and return the vehicle to the pad">END SIMULATION</button>
+          </div>
+          <div class="status-line ready" id="statusLine" role="status" aria-live="polite"><span class="status-dot" aria-hidden="true"></span><span id="statusText">Choose a mission priority to begin</span></div>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel life-cycle-panel" id="lifeCyclePanel" aria-labelledby="lifeCycleTitle" hidden>
+        <div class="life-cycle-copy">
+          <div class="eyebrow">POST-LANDING ASSESSMENT</div>
+          <h2 class="section-title" id="lifeCycleTitle">Life Cycle Index</h2>
+          <p class="life-cycle-formula">Weighted score: emissions 35%, reusability 30%, efficiency 20%, and cost 15%.</p>
+          <p class="life-cycle-breakdown" id="lifeCycleBreakdown"></p>
+        </div>
+        <div class="life-cycle-result">
+          <div class="life-cycle-gauge" id="lifeCycleGauge" role="meter" aria-label="Life Cycle Index" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="life-cycle-arc" aria-hidden="true"></div>
+            <div class="life-cycle-needle" aria-hidden="true"></div>
+            <div class="life-cycle-hub" aria-hidden="true"></div>
+          </div>
+          <div class="life-cycle-score"><strong id="lifeCycleScore">0</strong> / 100</div>
+          <div class="life-cycle-scale" aria-hidden="true"><span>0</span><span>50</span><span>100</span></div>
+        </div>
+      </section>
+
+      <section class="metrics" aria-label="Selected configuration metrics">
+        <div class="metric"><div class="metric-label">Propellant density</div><div class="metric-value" id="densityValue">—</div></div>
+        <div class="metric"><div class="metric-label">Storage temperature</div><div class="metric-value" id="temperatureValue">—</div></div>
+        <div class="metric"><div class="metric-label">Exhaust profile</div><div class="metric-value" id="exhaustValue">—</div></div>
+        <div class="metric"><div class="metric-label">Launcher class</div><div class="metric-value" id="launcherClassMetric">—</div></div>
+      </section>
+      <p class="footer-note">Fuel costs, performance figures, and tank sizes are illustrative comparisons; actual engine performance depends on propellant and engine design.</p>
+    </section>
+  </main>
+
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalFuel">
+      <div class="modal-head">
+        <div><div class="modal-kicker" id="modalKicker">Fuel data sheet</div><h2 id="modalTitle">Propellant Information</h2></div>
+        <button class="close-button" id="closeModal" type="button" aria-label="Close information">×</button>
+      </div>
+      <div class="modal-content">
+        <div class="modal-fuel-name" id="modalFuel"></div>
+        <ul class="fact-list" id="factList"></ul>
+      </div>
+      <div class="modal-foot"><button class="select-modal-button" id="selectChoice" type="button">Use this propellant</button></div>
+    </section>
+  </div>
+
+  <script>
+    const propellants = {
+      rp1: {
+        name: "Kerosene (RP-1)",
+        shortName: "RP-1",
+        isp: "348 s",
+        density: "0.81",
+        densityUnit: "g/cm³",
+        temperature: "Room temperature",
+        exhaust: "Soot & deposits",
+        exhaustFacts: [
+          "Leaves soot deposits",
+          "Soot exhaust and deposits in equipment",
+          "Medium Isp: 282 s at sea level"
+        ],
+        pumpFacts: ["Cheap and dense", "Stored at room temperature", "Cost: $1/kg", "O/F ratio: 2.56:1"],
+        facts: [
+          "Leaves soot deposits, which complicate engine recycling.",
+          "Cheap and dense, allowing smaller tanks (0.81 g/cm³).",
+          "Widely used.",
+          "Stored at room temperature.",
+          "Medium Isp: 282 s at sea level; 348 s vacuum-optimized.",
+          "Produces soot exhaust and deposits in equipment."
+        ]
+      },
+      lh2: {
+        name: "Liquid hydrogen (LH2)",
+        shortName: "LH2",
+        isp: "450 s",
+        density: "0.07",
+        densityUnit: "g/cm³",
+        temperature: "−253 °C",
+        exhaust: "Water vapor",
+        exhaustFacts: [
+          "Highest Isp: 366 s at sea level",
+          "Water vapor exhaust"
+        ],
+        pumpFacts: ["Very low density", "Stored at −253 °C", "Explosive", "Cost: $3/kg", "O/F ratio: 6:1"],
+        facts: [
+          "Best efficiency.",
+          "Needs cold tanks.",
+          "Highest Isp: 450 s in vacuum.",
+          "Water vapor exhaust.",
+          "Very low density requires large holding tanks (0.07 g/cm³).",
+          "Stored at −253 °C (about 20 K above absolute zero).",
+          "Hydrogen atoms can weaken metal crystal structures, requiring shielding and expensive equipment.",
+          "Explosive.",
+          "Made using methanol gas reforming and electrolysis."
+        ]
+      },
+      lch4: {
+        name: "Liquid methane (LCH4)",
+        shortName: "LCH4",
+        isp: "380 s",
+        density: "0.42",
+        densityUnit: "g/cm³",
+        temperature: "−162 °C",
+        exhaust: "Water vapor & CO₂",
+        exhaustFacts: [
+          "Exhaust: water vapor & CO₂",
+          "Medium Isp: 327 s at sea level",
+          "New technology"
+        ],
+        pumpFacts: [
+          "Higher density than hydrogen but lower than kerosene",
+          "Stored at −162 °C",
+          "Widely available",
+          "Made using LNG",
+          "Cost: $8.80/kg",
+          "O/F ratio: 3:1"
+        ],
+        facts: [
+          "Clean-burning properties.",
+          "Exhaust: water vapor and CO₂.",
+          "Higher density than hydrogen.",
+          "Good Isp: 327 s at sea level; 380 s vacuum-optimized.",
+          "Middle density: 0.42 g/cm³.",
+          "Stored at −162 °C.",
+          "Widely available.",
+          "Made using LNG and biomass.",
+          "Less used; a newer option."
+        ]
+      },
+      solid: {
+        name: "Solid fuel",
+        shortName: "SOLID",
+        isp: "Low",
+        ispLabel: "PERFORMANCE",
+        density: "High (premixed)",
+        densityUnit: "",
+        temperature: "Solid propellant",
+        exhaust: "Low Isp / limited control",
+        launchHeading: "Solid-fuel performance",
+        exhaustFacts: [
+          "Less control over direction and thrust",
+          "Low Isp",
+          "High mass",
+          "Compactly packed together",
+          "High propellant density, premixed"
+        ],
+        facts: [
+          "Oxidizer: ammonium perchlorate.",
+          "Fuel: aluminum.",
+          "Catalyst: iron oxide.",
+          "Binder: polymer.",
+          "Low Isp.",
+          "Less control over direction and thrust."
+        ]
+      }
+    };
+
+    const priorityFuelOptions = {
+      efficiency: ["lh2", "lch4"],
+      performance: ["rp1", "solid"]
+    };
+    const retrievalTypes = {
+      midair: { name: "Midair retrieval", lifespan: "4–5 times" },
+      propulsive: { name: "Propulsive landing (vertical landing)", lifespan: "10+ times" },
+      burnup: { name: "Burn-up during reentry", lifespan: "0 times" }
+    };
+    const lifeCycleScores = {
+      emissions: { rp1: 10, lh2: 15, lch4: 35, solid: 5 },
+      reusability: { burnup: 10, midair: 20, propulsive: 30 },
+      efficiency: { rp1: 14, lh2: 20, lch4: 15, solid: 10 },
+      fuelCost: { rp1: 3, lh2: 2.5, lch4: 1, solid: 5 },
+      launcherCost: { small: 5, medium: 4, heavy: 2, superHeavy: 1 },
+      recoveryCost: { burnup: 5, midair: 3, propulsive: 2 }
+    };
+    const launcherClasses = {
+      small: {
+        name: "Small-lift",
+        capacity: "< 2,000 kg",
+        midairPenalty: "Small-lift · 5% to 15% payload mass penalty",
+        propulsivePenalty: "Small-lift · 30% to 55% payload mass penalty",
+        facts: [
+          "Carries less than 2,000 kg of payload to low Earth orbit (LEO).",
+          "Examples include Vega, Electron, and LauncherOne."
+        ]
+      },
+      medium: {
+        name: "Medium-lift",
+        capacity: "2,000–20,000 kg",
+        midairPenalty: "Medium-lift · 3% to 10% mass penalty",
+        propulsivePenalty: "Medium-lift · 20% to 45% payload mass penalty",
+        facts: [
+          "Carries between 2,000 kg and 20,000 kg of payload to LEO.",
+          "Examples include PSLV, Atlas V, and Long March 2D."
+        ]
+      },
+      heavy: {
+        name: "Heavy-lift",
+        capacity: "20,000–50,000 kg",
+        midairPenalty: "Heavy-lift · 5% to 15% payload mass penalty",
+        propulsivePenalty: "Heavy-lift · 20% to 50% payload mass penalty",
+        facts: [
+          "Carries between 20,000 kg and 50,000 kg of payload to LEO.",
+          "Examples include Ariane 5, Delta IV Heavy, and Long March 5B."
+        ]
+      },
+      superHeavy: {
+        name: "Super-heavy-lift",
+        capacity: "> 50,000 kg",
+        midairPenalty: "Super-heavy-lift · 5% to 15% payload mass penalty",
+        propulsivePenalty: "Super-heavy-lift · 15% to 60% payload mass penalty",
+        facts: [
+          "Carries more than 50,000 kg of payload to LEO.",
+          "Examples include Saturn V; Long March 9, SLS, and Starship are cited as development examples."
+        ]
+      }
+    };
+
+    const priorityCards = [...document.querySelectorAll(".priority-card")];
+    const retrievalCards = [...document.querySelectorAll(".retrieval-card")];
+    const fuelCards = [...document.querySelectorAll(".fuel-card")];
+    const launcherCards = [...document.querySelectorAll(".launcher-card")];
+    const backdrop = document.getElementById("modalBackdrop");
+    const factList = document.getElementById("factList");
+    const scene = document.getElementById("scene");
+    const fuelingSet = document.getElementById("fuelingSet");
+    const fuelList = document.getElementById("fuelList");
+    const retrievalStep = document.getElementById("retrievalStep");
+    const retrievalReadout = document.getElementById("retrievalReadout");
+    const propellantStep = document.getElementById("propellantStep");
+    const vehicleOptions = document.getElementById("vehicleOptions");
+    const exhaustCallout = document.getElementById("exhaustCallout");
+    const launchButton = document.getElementById("launchButton");
+    const launchLabel = document.getElementById("launchLabel");
+    const statusLine = document.getElementById("statusLine");
+    const statusText = document.getElementById("statusText");
+    let selectedPriority = null;
+    let selectedRetrieval = null;
+    let selectedFuel = null;
+    let selectedLauncher = "medium";
+    let modalChoice = { type: "fuel", key: "rp1" };
+    let fuelingTimer;
+    let countdownTimer;
+    let cameraTimer;
+    let boosterSeparationTimer;
+    let boosterFocusTimer;
+    let splashdownTimer;
+    let midairRecoveryTimer;
+    let midairWarningTimer;
+    let propulsiveLandingTimer;
+    let animationTimer;
+    let previousFocus;
+    let launchRun = 0;
+
+    function openInfo(type, key, card) {
+      modalChoice = { type, key };
+      previousFocus = card;
+      const isFuel = type === "fuel";
+      const choice = isFuel ? propellants[key] : launcherClasses[key];
+      document.getElementById("modalKicker").textContent = isFuel ? "Fuel data sheet" : "Launcher class data sheet";
+      document.getElementById("modalTitle").textContent = isFuel ? "Propellant Information" : "Launcher Class Information";
+      document.getElementById("selectChoice").textContent = isFuel ? "Use this propellant" : "Use this launcher class";
+      document.getElementById("closeModal").setAttribute("aria-label", isFuel ? "Close propellant information" : "Close launcher class information");
+      document.getElementById("modalFuel").textContent = choice.name;
+      factList.replaceChildren(...choice.facts.map((fact) => {
+        const item = document.createElement("li");
+        item.textContent = fact;
+        return item;
+      }));
+      backdrop.hidden = false;
+      document.getElementById("closeModal").focus();
+    }
+
+    function closeInfo() {
+      backdrop.hidden = true;
+      if (previousFocus) previousFocus.focus();
+    }
+
+    function updateFuelCallout(fuel) {
+      document.getElementById("fuelCalloutName").textContent = fuel.name;
+      const calloutFacts = document.getElementById("fuelCalloutFacts");
+      calloutFacts.replaceChildren(...fuel.pumpFacts.map((fact) => {
+        const item = document.createElement("li");
+        item.textContent = fact;
+        return item;
+      }));
+      document.getElementById("fuelingStatus").textContent = "Tanker ready";
+      document.getElementById("fuelEfficiencyNote").hidden = fuel.shortName === "SOLID";
+    }
+
+    function updateExhaustCallout(fuel) {
+      document.getElementById("exhaustHeading").textContent = fuel.launchHeading || "Exhaust profile";
+      document.getElementById("exhaustFuelName").textContent = fuel.name;
+      const exhaustFacts = document.getElementById("exhaustFacts");
+      exhaustFacts.replaceChildren(...fuel.exhaustFacts.map((fact) => {
+        const item = document.createElement("li");
+        item.textContent = fact;
+        return item;
+      }));
+    }
+
+    function selectPriority(priorityKey) {
+      selectedPriority = priorityKey;
+      const availableFuels = priorityFuelOptions[priorityKey];
+      priorityCards.forEach((card) => {
+        card.setAttribute("aria-pressed", String(card.dataset.priority === priorityKey));
+      });
+      retrievalStep.hidden = true;
+      retrievalReadout.hidden = true;
+      selectedRetrieval = null;
+      selectedFuel = null;
+      updateRetrievalCards();
+      propellantStep.hidden = false;
+      fuelList.hidden = false;
+      fuelCards.forEach((card) => {
+        card.hidden = !availableFuels.includes(card.dataset.fuel);
+        card.setAttribute("aria-pressed", "false");
+      });
+      vehicleOptions.hidden = true;
+      fuelingSet.hidden = true;
+      exhaustCallout.hidden = true;
+      delete scene.dataset.fuel;
+      document.getElementById("configuredFuel").textContent = "Select a propellant";
+      document.getElementById("configuredRetrieval").textContent = "—";
+      document.getElementById("retrievalLifespan").textContent = "—";
+      document.getElementById("ispValue").textContent = "—";
+      document.getElementById("densityValue").textContent = "—";
+      document.getElementById("temperatureValue").textContent = "—";
+      document.getElementById("exhaustValue").textContent = "—";
+      document.getElementById("launcherClassMetric").textContent = "—";
+      document.getElementById("sceneFuel").textContent = `${priorityKey.toUpperCase()} PRIORITY`;
+      resetLaunch();
+      setStatus(`${priorityKey[0].toUpperCase()}${priorityKey.slice(1)} priority selected · Choose a propellant`, "ready");
+    }
+
+    function selectRetrieval(retrievalKey) {
+      selectedRetrieval = retrievalKey;
+      const retrieval = retrievalTypes[retrievalKey];
+      retrievalCards.forEach((card) => {
+        card.setAttribute("aria-pressed", String(card.dataset.retrieval === retrievalKey));
+      });
+      document.getElementById("configuredRetrieval").textContent = retrieval.name;
+      document.getElementById("retrievalLifespan").innerHTML = `${retrieval.lifespan}<small>EXPECTED LIFESPAN</small>`;
+      retrievalReadout.hidden = false;
+      vehicleOptions.hidden = false;
+      resetLaunch();
+      setStatus(`${retrieval.name} selected · Select a launcher class`, "ready");
+    }
+
+    function updateFuel(fuelKey) {
+      selectedFuel = fuelKey;
+      const fuel = propellants[fuelKey];
+      vehicleOptions.hidden = true;
+      retrievalStep.hidden = false;
+      retrievalReadout.hidden = true;
+      selectedRetrieval = null;
+      const isSolidFuel = fuelKey === "solid";
+      updateRetrievalCards();
+      fuelingSet.hidden = isSolidFuel;
+      scene.dataset.fuel = fuelKey;
+      fuelCards.forEach((card) => card.setAttribute("aria-pressed", String(card.dataset.fuel === fuelKey)));
+      document.getElementById("configuredFuel").textContent = fuel.name;
+      document.getElementById("ispValue").innerHTML = `${fuel.isp}<small>${fuel.ispLabel || "VACUUM Isp"}</small>`;
+      const densityValue = document.getElementById("densityValue");
+      densityValue.textContent = fuel.density;
+      if (fuel.densityUnit) {
+        const unit = document.createElement("span");
+        unit.textContent = fuel.densityUnit;
+        densityValue.append(" ", unit);
+      }
+      document.getElementById("temperatureValue").textContent = fuel.temperature;
+      document.getElementById("exhaustValue").textContent = fuel.exhaust;
+      document.getElementById("launcherClassMetric").textContent = launcherClasses[selectedLauncher].name;
+      document.getElementById("sceneFuel").textContent = `${fuel.shortName} / ${launcherClasses[selectedLauncher].name.toUpperCase()}`;
+      if (!isSolidFuel) updateFuelCallout(fuel);
+      updateExhaustCallout(fuel);
+      closeInfo();
+      resetLaunch();
+      setStatus(`${fuel.name} selected · Choose a retrieval type`, "ready");
+    }
+
+    function updateLauncher(launcherKey) {
+      selectedLauncher = launcherKey;
+      const launcher = launcherClasses[launcherKey];
+      scene.dataset.launcher = launcherKey;
+      launcherCards.forEach((card) => card.setAttribute("aria-pressed", String(card.dataset.launcher === launcherKey)));
+      document.getElementById("configuredLauncher").textContent = launcher.name;
+      document.getElementById("launcherCapacity").innerHTML = `${launcher.capacity}<small>PAYLOAD TO LEO</small>`;
+      document.getElementById("launcherClassMetric").textContent = launcher.name;
+      document.getElementById("sceneFuel").textContent = `${propellants[selectedFuel].shortName} / ${launcher.name.toUpperCase()}`;
+      closeInfo();
+      resetLaunch();
+    }
+
+    function setStatus(message, state) {
+      statusText.textContent = message;
+      statusLine.className = `status-line ${state}`;
+    }
+
+    function calculateLifeCycleIndex() {
+      const emissions = lifeCycleScores.emissions[selectedFuel];
+      const reusability = lifeCycleScores.reusability[selectedRetrieval];
+      const efficiency = lifeCycleScores.efficiency[selectedFuel];
+      const cost = lifeCycleScores.fuelCost[selectedFuel] + lifeCycleScores.launcherCost[selectedLauncher] + lifeCycleScores.recoveryCost[selectedRetrieval];
+      const components = { emissions, reusability, efficiency, cost };
+      const score = Object.values(components).reduce((total, value) => total + value, 0);
+      return { score, components };
+    }
+
+    function showLifeCycleIndex() {
+      const { score, components } = calculateLifeCycleIndex();
+      const gauge = document.getElementById("lifeCycleGauge");
+      const scoreColor = `hsl(${Math.round(score * 1.2)} 72% 62%)`;
+      const formatScore = (value) => Number.isInteger(value) ? String(value) : value.toFixed(1);
+      gauge.style.setProperty("--needle-angle", `${score * 1.8 - 90}deg`);
+      gauge.style.setProperty("--score-color", scoreColor);
+      gauge.setAttribute("aria-valuenow", score.toFixed(1));
+      document.getElementById("lifeCycleScore").textContent = formatScore(score);
+      document.getElementById("lifeCycleBreakdown").textContent = `Emissions ${formatScore(components.emissions)} · Reusability ${formatScore(components.reusability)} · Efficiency ${formatScore(components.efficiency)} · Cost ${formatScore(components.cost)}`;
+      document.getElementById("lifeCyclePanel").hidden = false;
+    }
+
+    function updateRetrievalCards() {
+      const isSolidFuel = selectedFuel === "solid";
+      const recommendedRetrieval = isSolidFuel
+        ? "burnup"
+        : selectedPriority === "efficiency"
+          ? "midair"
+          : "propulsive";
+      retrievalCards.forEach((card) => {
+        const isRecommended = card.dataset.retrieval === recommendedRetrieval;
+        card.hidden = isSolidFuel && card.dataset.retrieval !== "burnup";
+        card.classList.toggle("recommended", isRecommended);
+        card.setAttribute("aria-pressed", String(card.dataset.retrieval === selectedRetrieval));
+        card.querySelector(".recommendation-label").hidden = !isRecommended;
+      });
+    }
+
+    function separateBoosters() {
+      const sceneBounds = scene.getBoundingClientRect();
+      const rocketScale = Number.parseFloat(window.getComputedStyle(scene).getPropertyValue("--rocket-scale")) || 1;
+      const boosters = Array.from(scene.querySelectorAll(".booster-cylinder:not(.detached-booster)"));
+      let focusCandidate;
+      boosters.forEach((booster) => {
+        const bounds = booster.getBoundingClientRect();
+        const style = window.getComputedStyle(booster);
+        const width = Number.parseFloat(style.width);
+        const height = Number.parseFloat(style.height);
+        const isLeftBooster = booster.classList.contains("booster-left");
+        booster.classList.add("detached-booster");
+        if (isLeftBooster) {
+          booster.classList.add("focus-candidate");
+          focusCandidate = booster;
+        }
+        booster.setAttribute("aria-hidden", "true");
+        booster.style.position = "absolute";
+        booster.style.left = `${bounds.left - sceneBounds.left - (width - bounds.width) / 2}px`;
+        booster.style.top = `${bounds.top - sceneBounds.top}px`;
+        booster.style.right = "auto";
+        booster.style.bottom = "auto";
+        booster.style.width = `${width}px`;
+        booster.style.height = `${height}px`;
+        booster.style.setProperty("--rocket-scale", String(rocketScale));
+        booster.style.setProperty("--fall-x", isLeftBooster ? "-85px" : "85px");
+        booster.style.setProperty("--fall-rotation", isLeftBooster ? "-20deg" : "20deg");
+        scene.appendChild(booster);
+      });
+      scene.classList.add("core-focus");
+      document.getElementById("sceneLabel").textContent = "CORE STAGE / ASCENT";
+      return focusCandidate;
+    }
+
+    function separateLaunchBooster() {
+      const sceneBounds = scene.getBoundingClientRect();
+      const booster = scene.querySelector(".launch-stage");
+      const bounds = booster.getBoundingClientRect();
+      const style = window.getComputedStyle(booster);
+      const width = Number.parseFloat(style.width);
+      const height = Number.parseFloat(style.height);
+      const rocketScale = Number.parseFloat(window.getComputedStyle(scene).getPropertyValue("--rocket-scale")) || 1;
+      booster.classList.add("detached-booster", "focus-candidate");
+      booster.setAttribute("aria-hidden", "true");
+      booster.style.position = "absolute";
+      booster.style.left = `${bounds.left - sceneBounds.left - (width - bounds.width) / 2}px`;
+      booster.style.top = `${bounds.top - sceneBounds.top}px`;
+      booster.style.right = "auto";
+      booster.style.bottom = "auto";
+      booster.style.width = `${width}px`;
+      booster.style.height = `${height}px`;
+      booster.style.setProperty("--rocket-scale", String(rocketScale));
+      booster.style.setProperty("--fall-x", "-75px");
+      booster.style.setProperty("--fall-rotation", "-14deg");
+      scene.appendChild(booster);
+      scene.classList.add("core-focus");
+      document.getElementById("sceneLabel").textContent = "CORE STAGE / ASCENT";
+      return booster;
+    }
+
+    function focusOnFallenBooster(booster) {
+      const isSolidBooster = selectedFuel === "solid";
+      const sceneBounds = scene.getBoundingClientRect();
+      const bounds = booster.getBoundingClientRect();
+      const style = window.getComputedStyle(booster);
+      const rocketScale = Number.parseFloat(booster.style.getPropertyValue("--rocket-scale")) || 1;
+      const width = Number.parseFloat(style.width) * rocketScale;
+      const height = Number.parseFloat(style.height) * rocketScale;
+      booster.style.left = `${bounds.left - sceneBounds.left + (bounds.width - width) / 2}px`;
+      booster.style.top = `${bounds.top - sceneBounds.top + (bounds.height - height) / 2}px`;
+      booster.style.width = `${width}px`;
+      booster.style.height = `${height}px`;
+      booster.style.setProperty("--rocket-scale", "1");
+      booster.classList.remove("detached-booster", "focus-candidate");
+      booster.classList.add("focused-booster");
+      booster.getBoundingClientRect();
+      booster.style.left = "50%";
+      booster.style.top = "54%";
+      scene.classList.remove("core-focus");
+      scene.classList.add("booster-focus");
+      document.getElementById("sceneLabel").textContent = isSolidBooster ? "BOOSTER / DESCENT TRACKING" : "LAUNCH BOOSTER / DESCENT TRACKING";
+      document.getElementById("sceneStage").textContent = isSolidBooster ? "BOOSTER / RECOVERY" : "LAUNCH BOOSTER / RECOVERY";
+      if (isSolidBooster) exhaustCallout.hidden = true;
+    }
+
+    function startBurnupReturn(booster, run) {
+      scene.classList.remove("core-focus");
+      scene.classList.add("reentry-return");
+      exhaustCallout.hidden = true;
+      document.getElementById("reentryAlert").hidden = false;
+      document.getElementById("sceneLabel").textContent = "REENTRY / BURN-UP";
+      document.getElementById("sceneStage").textContent = "BOOSTER / REENTRY";
+      setStatus("Reentry underway · Debris shedding detected", "active");
+
+      booster.classList.remove("focus-candidate");
+      booster.classList.add("burnup-booster");
+      const flame = document.createElement("span");
+      flame.className = "reentry-flame";
+      flame.setAttribute("aria-hidden", "true");
+      booster.appendChild(flame);
+      ["one", "two", "three", "four"].forEach((piece) => {
+        const debris = document.createElement("span");
+        debris.className = `burnup-debris debris-${piece}`;
+        debris.setAttribute("aria-hidden", "true");
+        booster.appendChild(debris);
+      });
+
+      splashdownTimer = window.setTimeout(() => {
+        if (run !== launchRun) return;
+        scene.classList.add("splashdown");
+        document.getElementById("sceneLabel").textContent = "OCEAN / SPLASHDOWN";
+        document.getElementById("sceneStage").textContent = "BOOSTER / SPLASHDOWN";
+        document.getElementById("altitude").textContent = "000";
+        document.getElementById("velocity").textContent = "0";
+        setStatus("Booster splashed down in the ocean · Reentry debris recorded", "active");
+        showLifeCycleIndex();
+      }, 7200);
+    }
+
+    function startMidairRecovery(booster, run) {
+      scene.classList.add("ocean-descent");
+      document.getElementById("sceneLabel").textContent = "DESCENT / PARACHUTE";
+      document.getElementById("sceneStage").textContent = "BOOSTER / MID-AIR RECOVERY";
+      setStatus("Parachute deployed · Booster drifting toward ocean", "active");
+      document.getElementById("midairPayloadPenalty").textContent = launcherClasses[selectedLauncher].midairPenalty;
+      document.getElementById("midairAlert").hidden = true;
+
+      const parachute = document.createElement("div");
+      parachute.className = "recovery-parachute";
+      parachute.setAttribute("aria-hidden", "true");
+      const canopy = document.createElement("span");
+      canopy.className = "parachute-canopy";
+      parachute.appendChild(canopy);
+      ["one", "two", "three", "four"].forEach((line) => {
+        const suspensionLine = document.createElement("span");
+        suspensionLine.className = `parachute-line line-${line}`;
+        parachute.appendChild(suspensionLine);
+      });
+      booster.appendChild(parachute);
+
+      midairWarningTimer = window.setTimeout(() => {
+        if (run !== launchRun) return;
+        document.getElementById("midairAlert").hidden = false;
+      }, 1300);
+      midairRecoveryTimer = window.setTimeout(() => {
+        if (run !== launchRun) return;
+        scene.classList.add("splashdown");
+        document.getElementById("sceneLabel").textContent = "OCEAN / SPLASHDOWN";
+        document.getElementById("sceneStage").textContent = "BOOSTER / RECOVERED";
+        document.getElementById("altitude").textContent = "000";
+        document.getElementById("velocity").textContent = "0";
+        setStatus("Midair retrieval complete · Booster splashed down in the ocean", "active");
+        showLifeCycleIndex();
+      }, 8000);
+    }
+
+    function startPropulsiveLanding(booster, run) {
+      scene.classList.add("propulsive-return");
+      document.getElementById("sceneLabel").textContent = "PROPULSIVE / LANDING";
+      document.getElementById("sceneStage").textContent = "BOOSTER / VERTICAL LANDING";
+      document.getElementById("altitude").textContent = "1500";
+      document.getElementById("velocity").textContent = "18";
+      document.getElementById("windPayloadPenalty").textContent = launcherClasses[selectedLauncher].propulsivePenalty;
+      document.getElementById("windAlert").hidden = false;
+      setStatus("Engine reignited · Controlled vertical descent", "active");
+
+      const sceneBounds = scene.getBoundingClientRect();
+      booster.style.transition = "none";
+      booster.style.top = "15%";
+      booster.getBoundingClientRect();
+      const surfaceY = sceneBounds.height * 0.7 - 12;
+      const currentBottom = booster.getBoundingClientRect().bottom - sceneBounds.top;
+      const descentDistance = Math.max(0, surfaceY - currentBottom);
+      booster.style.setProperty("--landing-distance", `${descentDistance}px`);
+      booster.classList.add("propulsive-booster");
+
+      const flame = document.createElement("span");
+      flame.className = "landing-flame";
+      flame.setAttribute("aria-hidden", "true");
+      booster.appendChild(flame);
+      ["left", "right", "front-left", "front-right"].forEach((side) => {
+        const leg = document.createElement("span");
+        leg.className = `landing-leg leg-${side}`;
+        leg.setAttribute("aria-hidden", "true");
+        booster.appendChild(leg);
+      });
+
+      propulsiveLandingTimer = window.setTimeout(() => {
+        if (run !== launchRun) return;
+        scene.classList.add("landing-complete");
+        document.getElementById("windAlert").hidden = true;
+        document.getElementById("altitude").textContent = "000";
+        document.getElementById("velocity").textContent = "0";
+        document.getElementById("sceneLabel").textContent = "PAD 02 / LANDING COMPLETE";
+        document.getElementById("sceneStage").textContent = "BOOSTER / LANDED";
+        setStatus("Propulsive landing complete · Booster secured on pad", "active");
+        showLifeCycleIndex();
+      }, 8000);
+    }
+
+    function resetLaunch() {
+      launchRun += 1;
+      window.clearInterval(countdownTimer);
+      window.clearTimeout(fuelingTimer);
+      window.clearTimeout(cameraTimer);
+      window.clearTimeout(boosterSeparationTimer);
+      window.clearTimeout(boosterFocusTimer);
+      window.clearTimeout(splashdownTimer);
+      window.clearTimeout(midairRecoveryTimer);
+      window.clearTimeout(midairWarningTimer);
+      window.clearTimeout(propulsiveLandingTimer);
+      window.clearTimeout(animationTimer);
+      const rocketGroup = scene.querySelector(".rocket");
+      const vehicleCore = scene.querySelector(".vehicle-core");
+      scene.querySelectorAll(".reentry-flame, .burnup-debris, .recovery-parachute, .landing-flame, .landing-leg").forEach((effect) => effect.remove());
+      scene.querySelectorAll(".detached-booster, .focused-booster").forEach((booster) => {
+        booster.classList.remove("detached-booster", "focus-candidate", "focused-booster", "burnup-booster");
+        booster.removeAttribute("aria-hidden");
+        booster.style.cssText = "";
+        (booster.classList.contains("launch-stage") ? vehicleCore : rocketGroup).appendChild(booster);
+      });
+      scene.classList.remove("core-focus");
+      scene.classList.remove("booster-focus");
+      scene.classList.remove("ascent-tracking");
+      scene.classList.remove("reentry-return", "ocean-descent", "splashdown");
+      scene.classList.remove("propulsive-return", "landing-complete");
+      scene.classList.remove("fueling", "fueled", "launching", "launched");
+      exhaustCallout.hidden = true;
+      document.getElementById("reentryAlert").hidden = true;
+      document.getElementById("midairAlert").hidden = true;
+      document.getElementById("windAlert").hidden = true;
+      document.getElementById("lifeCyclePanel").hidden = true;
+      document.getElementById("sceneLabel").innerHTML = "PAD 01 &nbsp;·&nbsp; VEHICLE VIEW";
+      document.getElementById("sceneStage").textContent = "BOOSTER / CORE STAGE";
+      launchButton.disabled = false;
+      launchLabel.textContent = "START SIMULATION";
+      document.getElementById("fuelingStatus").textContent = "Tanker ready";
+      document.getElementById("altitude").textContent = "000";
+      document.getElementById("velocity").textContent = "0";
+      setStatus("Vehicle ready · Awaiting ignition command", "ready");
+    }
+
+    function startCountdown(run) {
+      let remaining = 3;
+      launchLabel.textContent = "T− 3 SECONDS";
+      countdownTimer = window.setInterval(() => {
+        if (run !== launchRun) return;
+        remaining -= 1;
+        if (remaining > 0) {
+          launchLabel.textContent = `T− ${remaining} SECONDS`;
+          setStatus(`Preflight complete · Ignition in ${remaining}`, "active");
+          return;
+        }
+        window.clearInterval(countdownTimer);
+        if (selectedFuel !== "solid") {
+          document.getElementById("fuelingStatus").textContent = "Tanker disconnected";
+        }
+        launchLabel.textContent = "LIFTOFF";
+        setStatus("Ignition · Booster lifting off", "active");
+        scene.classList.add("launching");
+        window.setTimeout(() => {
+          if (run !== launchRun) return;
+          scene.classList.remove("launching");
+          exhaustCallout.hidden = false;
+          scene.classList.add("launched");
+          setStatus("Liftoff · Vehicle ascending", "active");
+          document.getElementById("altitude").textContent = "120";
+          document.getElementById("velocity").textContent = "42";
+          cameraTimer = window.setTimeout(() => {
+            if (run !== launchRun) return;
+            scene.classList.add("ascent-tracking");
+            document.getElementById("sceneLabel").textContent = "ASCENT / TRACKING";
+            setStatus("Ascent view · Launch pad out of frame", "active");
+          }, 2500);
+          boosterSeparationTimer = window.setTimeout(() => {
+            if (run !== launchRun) return;
+            const isSolidBooster = selectedFuel === "solid";
+            const focusCandidate = isSolidBooster ? separateBoosters() : separateLaunchBooster();
+            if (selectedRetrieval === "burnup") {
+              startBurnupReturn(focusCandidate, run);
+              return;
+            }
+            setStatus(isSolidBooster ? "Boosters separated · Descent underway" : "Launch booster separated · Descent underway", "active");
+            boosterFocusTimer = window.setTimeout(() => {
+              if (run !== launchRun) return;
+              focusOnFallenBooster(focusCandidate);
+              setStatus(isSolidBooster ? "Booster in focus · Descent tracking" : "Launch booster in focus · Descent tracking", "active");
+              if (selectedRetrieval === "propulsive") {
+                startPropulsiveLanding(focusCandidate, run);
+              } else if (selectedRetrieval === "midair") {
+                midairRecoveryTimer = window.setTimeout(() => {
+                  if (run !== launchRun) return;
+                  startMidairRecovery(focusCandidate, run);
+                }, 900);
+              }
+            }, 3050);
+          }, 3200);
+          animationTimer = window.setTimeout(() => {
+            if (run !== launchRun) return;
+            const completionMessage = selectedRetrieval === "burnup"
+              ? "Simulation complete · Booster splashed down"
+              : selectedRetrieval === "midair"
+                ? "Simulation complete · Booster recovered at sea"
+                : selectedRetrieval === "propulsive"
+                  ? "Simulation complete · Booster landed vertically"
+                  : "Simulation complete · Booster ascent shown";
+            setStatus(completionMessage, "ready");
+            launchLabel.textContent = "LAUNCH COMPLETE";
+            launchButton.disabled = false;
+          }, selectedRetrieval === "burnup" ? 12000 : selectedRetrieval === "midair" ? 18000 : selectedRetrieval === "propulsive" ? 16500 : 8000);
+        }, 900);
+      }, 1000);
+    }
+
+    function beginLaunch() {
+      resetLaunch();
+      const run = launchRun;
+      launchButton.disabled = true;
+      const fuel = propellants[selectedFuel];
+      if (selectedFuel === "solid") {
+        setStatus("Solid booster · Preflight in 3", "active");
+        startCountdown(run);
+        return;
+      }
+      scene.classList.add("fueling");
+      document.getElementById("fuelingStatus").textContent = "Transfer underway";
+      setStatus(`${fuel.shortName} tanker connected · Fuel transfer underway`, "active");
+      launchLabel.textContent = "FUELING BOOSTER";
+      fuelingTimer = window.setTimeout(() => {
+        if (run !== launchRun) return;
+        scene.classList.remove("fueling");
+        scene.classList.add("fueled");
+        document.getElementById("fuelingStatus").textContent = "Transfer complete";
+        setStatus("Fueling complete · Preflight in 3", "active");
+        startCountdown(run);
+      }, 3500);
+    }
+
+    priorityCards.forEach((card) => card.addEventListener("click", () => selectPriority(card.dataset.priority)));
+    retrievalCards.forEach((card) => card.addEventListener("click", () => selectRetrieval(card.dataset.retrieval)));
+    fuelCards.forEach((card) => card.addEventListener("click", () => openInfo("fuel", card.dataset.fuel, card)));
+    launcherCards.forEach((card) => card.addEventListener("click", () => openInfo("launcher", card.dataset.launcher, card)));
+    document.getElementById("closeModal").addEventListener("click", closeInfo);
+    document.getElementById("selectChoice").addEventListener("click", () => {
+      if (modalChoice.type === "fuel") updateFuel(modalChoice.key);
+      else updateLauncher(modalChoice.key);
+    });
+    backdrop.addEventListener("click", (event) => {
+      if (event.target === backdrop) closeInfo();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !backdrop.hidden) closeInfo();
+    });
+    launchButton.addEventListener("click", beginLaunch);
+    document.getElementById("resetButton").addEventListener("click", resetLaunch);
+  </script>
+</body>
+</html>
